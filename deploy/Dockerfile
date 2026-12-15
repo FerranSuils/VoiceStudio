@@ -103,6 +103,34 @@ RUN python3 -c "import os, torch, torchaudio, torchvision; \
     import torchvision.ops; torchvision.ops.nms; \
     print('torchvision C++ ops resolve against this torch')"
 
+# Side-load cuDNN 8 for CTranslate2 (the engine under WhisperX and
+# faster-whisper). The base image's PyTorch 2.8 ships cuDNN *9*; CTranslate2
+# 4.4.0 links cuDNN *8*, and when it cannot find it it does not raise — it
+# prints "Could not locate ... cudnn_ops_infer" and calls __fastfail(), killing
+# the whole backend process mid-transcribe with no traceback (#1371).
+# `scripts/setup.py` already does this for source/desktop installs; without it
+# here every Docker CUDA user silently lost WhisperX + faster-whisper and got a
+# restart loop on the first dub. The target is the path
+# `backend/core/cudnn8.py::compat_dirs()` probes — <sys.prefix>/lib/pythonX.Y/
+# site-packages/cudnn8_compat — derived, not hardcoded, because the ROCm base
+# has a different prefix and Python version. CUDA-only: ROCm has no cuDNN and
+# the ~700 MB of NVIDIA libs must not land in the AMD image.
+RUN if [ "$GPU_FLAVOR" = "cuda" ]; then \
+        target="$(python3 -c 'import sys; print("%s/lib/python%d.%d/site-packages/cudnn8_compat" % (sys.prefix, *sys.version_info[:2]))')" && \
+        uv pip install --python "$(command -v python3)" --no-cache \
+            --target "$target" nvidia-cudnn-cu12==8.9.7.29 && \
+        python3 -c "import ctypes, os, sys; \
+            d = os.path.join(sys.argv[1], 'nvidia', 'cudnn', 'lib'); \
+            libs = sorted(f for f in os.listdir(d) if '.so.8' in f); \
+            assert libs, 'no cuDNN 8 libraries landed in ' + d; \
+            empty = [f for f in libs if os.path.getsize(os.path.join(d, f)) == 0]; \
+            assert not empty, 'truncated cuDNN 8 libraries (host disk full during build?): ' + repr(empty); \
+            ctypes.CDLL(os.path.join(d, 'libcudnn_ops_infer.so.8'), mode=ctypes.RTLD_GLOBAL); \
+            print('cuDNN 8 side-load verified:', len(libs), 'libraries, sentinel dlopen() OK')" "$target"; \
+    else \
+        echo "GPU_FLAVOR=$GPU_FLAVOR - skipping cuDNN 8 side-load (CTranslate2 is CUDA-only)"; \
+    fi
+
 # Copy application source
 COPY backend/ ./backend/
 COPY omnivoice/ ./omnivoice/

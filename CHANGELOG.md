@@ -11,6 +11,7 @@ the frozen-backend fallback mirror it for their toolchains.
 **Highlights**
 
 - Voice cloning now starts with a clear upload-or-record choice, reveals recording and reference details only when needed, and keeps sampling controls under Production Overrides (#1817)
+- Docker CUDA images now ship cuDNN 8, so WhisperX and faster-whisper transcribe instead of killing the backend (#1371)
 
 ### Changed
 
@@ -19,6 +20,8 @@ the frozen-backend fallback mirror it for their toolchains.
 ### Docs
 
 ### Fixed
+
+- Docker CUDA image: side-load `nvidia-cudnn-cu12==8.9.7.29` into `cudnn8_compat/` so CTranslate2 (WhisperX, faster-whisper) finds cuDNN 8 instead of calling `__fastfail()` and killing the backend process mid-transcribe — source installs already did this via `scripts/setup.py`, the image never did (#1371)
 
 
 ## [0.5.2] — 2026-09-02

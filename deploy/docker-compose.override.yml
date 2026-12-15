@@ -1,0 +1,22 @@
+# LOCAL override — two local fixes not yet in the published image.
+#
+# 1. image: carries the cuDNN 8 side-load for CTranslate2 (WhisperX /
+#    faster-whisper); the published ghcr.io image still lacks it (#1371).
+#    Drop once an image built from the fixed deploy/Dockerfile is available.
+#
+# 2. OMNIVOICE_ASR_BACKEND is cleared because `docker commit` baked in the
+#    value from an earlier temporary pin. asr_backend.py treats empty as
+#    unset (`if explicit:`), so auto-detection runs normally.
+#
+# 3. The torch.compile / Triton caches default to /tmp inside the container's
+#    writable layer, so every `docker compose up` recreation throws them away
+#    and the next generate pays a full cold inductor compile — which on this
+#    box blew past the 600s budget (#1338). Parking them on the persistent
+#    data volume makes the cold compile a one-time cost.
+services:
+  omnivoice-gpu:
+    image: omnivoice-studio:cudnn8
+    environment:
+      - OMNIVOICE_ASR_BACKEND=
+      - TORCHINDUCTOR_CACHE_DIR=/app/omnivoice_data/compile_cache/inductor
+      - TRITON_CACHE_DIR=/app/omnivoice_data/compile_cache/triton
